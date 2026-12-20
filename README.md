@@ -41,6 +41,14 @@ npm run setup
 ### 3. Configuration
 Copy `.env.example` to `.env` in both `frontend` and `backend` directories and fill in your Supabase and LLM credentials.
 
+For production, configure these values in the Vercel and Render service settings:
+
+- **Vercel (frontend):** `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, and `VITE_API_BASE`. The API base must be the deployed Render backend URL.
+- **Render (backend):** `SUPABASE_URL`, `SUPABASE_KEY` (the Supabase service role key), `ALLOWED_ORIGINS` (the exact Vercel site origin), and `OPENROUTER_API_KEY` for AI suggestions.
+- Keep `SUPABASE_KEY` and `OPENROUTER_API_KEY` only in Render's secret environment settings. The frontend key is public and must be the Supabase anon/publishable key.
+- In Supabase Authentication, enable Email and the OAuth providers you use. Set the Vercel site as the Site URL and add it to Redirect URLs. OAuth providers also need Supabase's callback URL in their provider settings.
+- Keep Row Level Security enabled on `contracts` and use policies that restrict reads to rows where `user_id = auth.uid()`.
+
 ### 4. Run Development
 ```bash
 npm run dev

@@ -5,12 +5,12 @@ import Login from "./pages/Login";
 import Register from "./pages/Register";
 const Dashboard = lazy(() => import("./pages/Dashboard"));
 const History = lazy(() => import("./pages/History"));
-import ContractEvaluator from "./components/ContractEvaluator";
 import ProtectedRoute from "./components/ProtectedRoute";
 import Home from "./pages/Home";
 import BackgroundLayer from "./components/BackgroundLayer";
 const ContractDetails = lazy(() => import("./pages/ContractDetails"));
 const About = lazy(() => import("./pages/About"));
+const ContractEvaluator = lazy(() => import("./components/ContractEvaluator"));
 
 import useSupabaseSession from "./hooks/useSupabaseSession";  // ✅ NEW
 
@@ -41,7 +41,16 @@ export default function App() {
           <Route path="/about" element={<About />} />
 
           {/* Evaluation */}
-          <Route path="/evaluate" element={<ContractEvaluator />} />
+          <Route
+            path="/evaluate"
+            element={
+              <ProtectedRoute>
+                <Suspense fallback={<div role="status" className="p-6 text-center">Loading contract analyzer…</div>}>
+                  <ContractEvaluator />
+                </Suspense>
+              </ProtectedRoute>
+            }
+          />
 
           {/* Auth-required routes */}
           <Route

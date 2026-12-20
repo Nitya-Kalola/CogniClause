@@ -1,4 +1,6 @@
 import React, { useState } from "react";
+import { supabase } from "../lib/supabaseClient";
+import { BASE_URL } from "../config";
 
 export default function PDFUploader() {
   const [file, setFile] = useState(null);
@@ -24,11 +26,16 @@ export default function PDFUploader() {
     setResult(null);
 
     try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const accessToken = sessionData.session?.access_token;
+      if (!accessToken) throw new Error("Please sign in before uploading a contract.");
+
       const formData = new FormData();
       formData.append("file", file);
 
       const res = await fetch(`${BASE_URL}/contracts/upload`, {
         method: "POST",
+        headers: { Authorization: `Bearer ${accessToken}` },
         body: formData,
       });
 
@@ -50,7 +57,7 @@ export default function PDFUploader() {
       <form onSubmit={handleSubmit} className="space-y-4">
         <input
           type="file"
-          accept=".pdf,.doc,.docx"
+          accept=".pdf,.docx"
           onChange={handleFileChange}
           className="block w-full text-gray-700 border rounded p-2"
         />

@@ -14,7 +14,7 @@ import shield from "../assets/shield2.png";
 /**
  * ContractEvaluator.jsx (fixed)
  * - Avoids useSupabaseClient / useUser imports (prevents bundler errors if package versions mismatch)
- * - Uses supabase.auth.getSession() to try to attach user_id to requests
+ * - Uses Supabase access tokens to authorize backend requests
  * - Keeps drag/drop + file upload + text evaluate flows
  */
 
@@ -91,7 +91,6 @@ export default function ContractEvaluator() {
   const dropRef = useRef();
 
   const [streamedDetails, setStreamedDetails] = useState([]);
-  const [summary, setSummary] = useState(null);
   const [showSample, setShowSample] = useState(false);
   const [selectedTemplate, setSelectedTemplate] = useState("nda");
   const templateText = SAMPLE_TEMPLATES[selectedTemplate];
@@ -126,15 +125,17 @@ export default function ContractEvaluator() {
 
   const safeDetails = aiDetails || result?.details || [];
 
-  const aiClauses = safeDetails.filter(c => c.source === "llm");
-  const aiCount = aiClauses.length;
 
   useEffect(() => {
   if (!jobId) return;
 
   const interval = setInterval(async () => {
     try {
-      const res = await fetch(`${BASE_URL}/contracts/ai-status/${jobId}`);
+      const { data: sessionData } = await supabase.auth.getSession();
+      const res = await fetch(`${BASE_URL}/contracts/ai-status/${jobId}`, {
+        headers: { Authorization: `Bearer ${sessionData.session?.access_token || ""}` },
+      });
+      if (!res.ok) throw new Error(`Status request failed (${res.status}).`);
       const data = await res.json();
 
       if (data.status === "completed") {
@@ -144,6 +145,9 @@ export default function ContractEvaluator() {
         }));
 
         clearInterval(interval); // ✅ STOP polling
+      } else if (data.status === "failed") {
+        setError(data.message || "AI suggestions are temporarily unavailable.");
+        clearInterval(interval);
       }
 
     } catch (err) {
@@ -154,32 +158,6 @@ export default function ContractEvaluator() {
 
   return () => clearInterval(interval);
 }, [jobId]);
-
-useEffect(() => {
-    if (!result?.job_id) return;
-
-    const eventSource = new EventSource(
-  `${BASE_URL}/contracts/stream-ai/${result.job_id}`
-);
-
-    eventSource.onmessage = (event) => {
-      if (event.data === "DONE") {
-        eventSource.close();
-        return;
-      }
-
-      const { index, text } = JSON.parse(event.data);
-
-      setStreamedDetails((prev) => {
-        const updated = [...prev];
-        updated[index] = text;
-        return updated;
-      });
-      
-    };
-
-    return () => eventSource.close();
-  }, [result]);
 
 useEffect(() => {
   if (result) {
@@ -220,7 +198,11 @@ useEffect(() => {
 
   const fetchExisting = async () => {
     try {
-      const res = await fetch(`${BASE_URL}/contracts/ai-status/${storedJobId}`);
+      const { data: sessionData } = await supabase.auth.getSession();
+      const res = await fetch(`${BASE_URL}/contracts/ai-status/${storedJobId}`, {
+        headers: { Authorization: `Bearer ${sessionData.session?.access_token || ""}` },
+      });
+      if (!res.ok) return;
       const data = await res.json();
 
       setResult(prev => ({
@@ -282,15 +264,15 @@ function Typewriter({ text, clauseId }) {
   };
 
 
-  const getCurrentUserId = async () => {
+  const getAccessToken = async () => {
     try {
       const { data } = await supabase.auth.getSession();
       const session = data?.session;
-      if (session?.user?.id) return session.user.id;
-    } catch (e) {
-      console.warn("Could not read session:", e);
+      if (session?.access_token) return session.access_token;
+    } catch {
+      console.warn("Could not read session.");
     }
-    return null;
+    throw new Error("Please sign in again before evaluating a contract.");
   };
 
   const handleTextEvaluate = async (e) => {
@@ -315,11 +297,14 @@ function Typewriter({ text, clauseId }) {
   setVisibleCount(10);
 
   try {
-    const user_id = await getCurrentUserId();
+    const accessToken = await getAccessToken();
     const res = await fetch(`${BASE_URL}/contracts/evaluate`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text, user_id, name: "manual evaluation" }),
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify({ text, name: "manual evaluation" }),
     });
 
     if (!res.ok) {
@@ -371,14 +356,14 @@ function Typewriter({ text, clauseId }) {
   setVisibleCount(10);
 
   try {
-    const user_id = await getCurrentUserId();
+    const accessToken = await getAccessToken();
     const form = new FormData();
     form.append("file", file);
-    if (user_id) form.append("user_id", user_id);
     form.append("name", file.name || "uploaded");
 
     const res = await fetch(`${BASE_URL}/contracts/upload`, {
       method: "POST",
+      headers: { Authorization: `Bearer ${accessToken}` },
       body: form,
     });
 
@@ -512,24 +497,6 @@ const downloadFile = async (type) => {
     );
   };
 
-let lastMoveTime = 0;
-
-const handleGlowMove = (e) => {
-  const now = performance.now();
-  const delta = now - lastMoveTime;
-  lastMoveTime = now;
-
-  const speed = Math.min(1, 50 / delta); // fast movement = brighter glow
-
-  const rect = e.currentTarget.getBoundingClientRect();
-  const x = e.clientX - rect.left;
-  const y = e.clientY - rect.top;
-
-  e.currentTarget.style.setProperty("--x", `${x}px`);
-  e.currentTarget.style.setProperty("--y", `${y}px`);
-  e.currentTarget.style.setProperty("--glow-strength", 0.15 + speed * 0.6);
-};
-
 // ---------- RISK INTELLIGENCE (DYNAMIC) ----------
 
 const counts = { High: 0, Medium: 0, Low: 0 };
@@ -578,7 +545,6 @@ const avgSim =
 
 const confidence = Math.round(avgSim * 100)
 
-const isMobile = window.innerWidth < 768;
   return (
 
     
@@ -657,6 +623,12 @@ const isMobile = window.innerWidth < 768;
   <img src={shield}  alt="shield icon" className="mt-2 ml-1 w-10 h-9" />
   Contract Risk Analyzer
 </motion.h2>
+
+      {error && (
+        <p role="alert" className="mt-4 rounded-lg border border-red-400/40 bg-red-500/10 p-3 text-sm text-red-600">
+          {error}
+        </p>
+      )}
       
       <div className="mt-6 grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
         
@@ -787,7 +759,7 @@ const isMobile = window.innerWidth < 768;
     <input
       id="fileinput"
       type="file"
-      accept=".pdf,.doc,.docx"
+      accept=".pdf,.docx"
       onChange={handleFileInput}
       className="hidden"
     />
@@ -911,10 +883,9 @@ const isMobile = window.innerWidth < 768;
 
       {safeDetails.slice(0, visibleCount).map((item, index) => {
 
-        const streamedText = streamedDetails[index] || "" ;
         const firstNonLLMIndex = safeDetails.findIndex(c => c.source !== "llm");
         const showSeparator = index === firstNonLLMIndex;
-        const formatted = formatSuggestion(streamedDetails[index] || "");
+        const formatted = formatSuggestion(streamedDetails[index] || item.ai_optimized_clause || "");
         
         return (
 

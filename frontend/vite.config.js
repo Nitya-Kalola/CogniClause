@@ -11,11 +11,15 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
-          if (id.includes("node_modules")) {
-            if (id.includes("html2canvas")) return "html2canvas";
-            if (id.includes("dompurify")) return "utils";
-            return "vendor";
-          }
+          const normalizedId = id.replaceAll("\\", "/");
+          if (!normalizedId.includes("/node_modules/")) return;
+
+          if (/\/(three|@react-three|vanta)\//.test(normalizedId)) return "visualization";
+          if (/\/(chart\.js|react-chartjs-2|recharts|d3|d3-[^/]+)\//.test(normalizedId)) return "charts";
+          if (/\/(jspdf|html2canvas|docx|file-saver)\//.test(normalizedId)) return "document-export";
+          if (/\/@supabase\//.test(normalizedId)) return "supabase";
+          if (/\/(react|react-dom|react-router|scheduler)\//.test(normalizedId)) return "react-vendor";
+          if (/\/(framer-motion|lucide-react)\//.test(normalizedId)) return "ui-vendor";
         }
       }
     }
